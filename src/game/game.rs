@@ -1,12 +1,14 @@
 use bevy::prelude::*;
 
 use crate::game::map::loading_map;
+use crate::game::menu::{cleanup_menu, menu_interaction, setup_map_select_menu, setup_menu};
 use crate::game::player::camera_follow;
 use crate::game::player::player_movement;
 use crate::game::player::create_player;
 
 use crate::game::Player;
 use crate::game::ShopPlugin;
+use crate::game::{GameState, SelectedMap};
 
 #[derive(Component)]
 struct CoordText;
@@ -16,14 +18,26 @@ pub fn load() {
     App::new()
         .add_plugins(DefaultPlugins)
         .add_plugins(ShopPlugin)
-        .add_systems(Startup, setup)
-        .add_systems(Startup, loading_map)
-        .add_systems(Update, (player_movement, camera_follow, update_coords))
+        .init_state::<GameState>()
+        .insert_resource(SelectedMap(None))
+        .add_systems(OnEnter(GameState::Menu), setup_menu)
+        .add_systems(OnExit(GameState::Menu), cleanup_menu)
+        .add_systems(OnEnter(GameState::MapSelect), setup_map_select_menu)
+        .add_systems(OnExit(GameState::MapSelect), cleanup_menu)
+        .add_systems(
+            Update,
+            menu_interaction.run_if(in_state(GameState::Menu).or(in_state(GameState::MapSelect))),
+        )
+        .add_systems(OnEnter(GameState::Playing), (setup_playing, loading_map))
+        .add_systems(
+            Update,
+            (player_movement, camera_follow, update_coords).run_if(in_state(GameState::Playing)),
+        )
         .run();
 
 }
 
-fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn setup_playing(mut commands: Commands, asset_server: Res<AssetServer>) {
     println!("Lancement du modules de démarrage...");
 
     // Camera
@@ -48,7 +62,6 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     
     create_player(&mut commands, &asset_server);
 }
-
 
 fn update_coords(
     player_query: Query<&Transform, With<Player>>,

@@ -1,124 +1,43 @@
 use bevy::prelude::*;
-use noise::{NoiseFn, Perlin};
-
-#[derive(Component, Clone, PartialEq)]
-pub enum TileType {
-    Grass,
-    Water,
-    Sand,
-    Dirt,
-    BigWater,
-}
-
-pub struct Map {
-    pub tiles: Vec<Vec<TileType>>,
-    pub size: usize,
-}
-
-impl Map {
-    pub fn generate(size: usize) -> Self {
-        let mut tiles = vec![vec![TileType::Grass; size]; size];
-
-        let perlin = Perlin::new(42);
-
-        let large_scale = 0.05;
-        let small_scale = 0.15;
-
-        // Bordure eau profonde
-        for x in 0..size {
-            tiles[x][0] = TileType::BigWater;
-            tiles[x][size - 1] = TileType::BigWater;
-        }
-
-        for y in 0..size {
-            tiles[0][y] = TileType::BigWater;
-            tiles[size - 1][y] = TileType::BigWater;
-        }
-
-        // Génération terrain avec noise
-        for x in 1..size-1 {
-            for y in 1..size-1 {
-
-                let nx = x as f64;
-                let ny = y as f64;
-
-                // couche principale (continents)
-                let large = perlin.get([nx * large_scale, ny * large_scale]);
-
-                // couche secondaire (détails)
-                let small = perlin.get([nx * small_scale, ny * small_scale]);
-
-                // mélange
-                let mut value = large * 0.75 + small * 0.25;
-
-                // normalisation
-                value = (value + 1.0) / 2.0;
-
-                tiles[x][y] = match value {
-                    v if v < 0.35 => TileType::Water,
-                    v if v < 0.40 => TileType::Sand,
-                    v if v < 0.65 => TileType::Dirt,
-                    v if v < 0.70 => TileType::Grass,
-                    _ => TileType::Grass,
-                };
-            }
-        }
-
-        // Ajouter sable autour de l'eau
-        for x in 1..size-1 {
-            for y in 1..size-1 {
-
-                if tiles[x][y] == TileType::Water {
-
-                    for dx in -1..=1 {
-                        for dy in -1..=1 {
-
-                            let nx = (x as isize + dx) as usize;
-                            let ny = (y as isize + dy) as usize;
-
-                            if tiles[nx][ny] == TileType::Grass {
-                                tiles[nx][ny] = TileType::Sand;
-                            }
-                        }
-                    }
-
-                }
-
-            }
-        }
-
-        Self { tiles, size }
-    }
-
-}
-
-impl TileType {
-    pub fn texture_patch(&self) -> &'static str {
-        match self {
-            TileType::Grass => "tiles/tiny_grass.png",
-            TileType::Water => "tiles/tiny_water.png",
-            TileType::Sand => "tiles/tiny_sand.png",
-            TileType::Dirt => "tiles/tiny_dirt.png",
-
-            TileType::BigWater => "tiles/water.png",
-        }
-    }
-}
+use crate::game::maps::{self, Map, TileType};
+use crate::game::SelectedMap;
 
 pub fn loading_map(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    selected_map: Res<SelectedMap>,
 ) {
-
     let sprite_size = 48.0;
 
-    let map = Map::generate(200);
+    let map = match selected_map.0.as_deref() {
+        Some(name) => Map::load_map(name),
+        None => {
+            let name = maps::new_map_name();
+            let map = Map::generate(200, 42);
+            map.save_map(&name);
+            map
+        }
+    };
+
+    // Précharger toutes les textures possibles
+    let grass_handle = asset_server.load("tiles/tiny_grass.png");
+    let water_handle = asset_server.load("tiles/tiny_water.png");
+    let sand_handle = asset_server.load("tiles/tiny_sand.png");
+    let dirt_handle  = asset_server.load("tiles/tiny_dirt.png");
+    let bigwater_handle = asset_server.load("tiles/water.png");
 
     for x in 0..map.size {
         for y in 0..map.size {
-
             let tile = &map.tiles[x][y];
-            let texture = asset_server.load(tile.texture_patch());
+
+            // Assigner le handle préchargé
+            let texture = match tile {
+                TileType::Grass => &grass_handle,
+                TileType::Water => &water_handle,
+                TileType::Sand  => &sand_handle,
+                TileType::Dirt  => &dirt_handle,
+                TileType::BigWater => &bigwater_handle,
+            };
 
             commands.spawn((
                 Sprite {
@@ -131,8 +50,10 @@ pub fn loading_map(
                     y as f32 * sprite_size,
                     0.0,
                 ),
+                GlobalTransform::default(),
             ));
-
         }
     }
+
+    println!("Map affichée dans Bevy !");
 }
